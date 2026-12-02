@@ -75,7 +75,7 @@ jobs:
           ALIYUN_PACKAGES_PREFIX: funspk
         run: |
           if [ -n "$ALIYUN_PACKAGES_USERNAME" ] && [ -n "$ALIYUN_PACKAGES_PASSWORD" ]; then
-            python3 upload_aliyun.py --dist-dir dist --site-dir site --prefix funspk \
+            python3 upload_aliyun.py --dist-dir dist --prefix funspk \
               --repo-url "${ALIYUN_PACKAGES_REPO_URL:-https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/generic/funpackage}"
           else
             echo "ALIYUN_PACKAGES_USERNAME / ALIYUN_PACKAGES_PASSWORD not configured, skipping Aliyun upload."

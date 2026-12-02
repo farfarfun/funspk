@@ -39,9 +39,30 @@ def read_from_funsecret(repo_name: str, repo_type: str = "generic") -> tuple[str
     return _get("repo_url"), _get("username"), _get("password")
 
 
+def remote_exists(repo_url: str, username: str, password: str, remote_path: str, version: str) -> bool:
+    clean_repo = repo_url.rstrip("/")
+    clean_path = remote_path.lstrip("/")
+    encoded_path = quote(clean_path, safe="/")
+    url = f"{clean_repo}/files/{encoded_path}?version={quote(version)}"
+    safe_user = username.replace("\\", "\\\\").replace('"', '\\"')
+    safe_pass = password.replace("\\", "\\\\").replace('"', '\\"')
+    curl_cfg = f'user = "{safe_user}:{safe_pass}"\n'
+    proc = subprocess.run(
+        ["curl", "-sS", "-K", "-", "-o", "/dev/null", "-w", "%{http_code}", "-I", url],
+        input=curl_cfg,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0 and proc.stdout.strip() == "200"
+
+
 def upload_one(repo_url: str, username: str, password: str, local_file: Path, remote_path: str, version: str) -> None:
     clean_repo = repo_url.rstrip("/")
     clean_path = remote_path.lstrip("/")
+    if remote_exists(repo_url, username, password, clean_path, version):
+        print(f"[aliyun] already exists (HEAD 200), skipping: {clean_path}@{version}")
+        return
     encoded_path = quote(clean_path, safe="/")
     url = f"{clean_repo}/files/{encoded_path}?version={quote(version)}&fileName={quote(local_file.name)}"
     print(f"[aliyun] uploading {local_file.name} ({local_file.stat().st_size / 1024 / 1024:.2f} MB) -> {clean_path}@{version}")
@@ -71,14 +92,17 @@ def upload_one(repo_url: str, username: str, password: str, local_file: Path, re
     lines = proc.stdout.rsplit("\n", 1)
     body = lines[0] if len(lines) == 2 else ""
     code = int(lines[-1].strip() or "0")
-    if code < 200 or code >= 300:
-        raise RuntimeError(f"Aliyun upload failed (HTTP {code}) for {remote_path}: {body[:300]}")
     try:
         payload = json.loads(body) if body else {}
-        if payload.get("successful") is False:
-            raise RuntimeError(f"Aliyun upload rejected for {remote_path}: {body[:300]}")
     except json.JSONDecodeError:
-        pass
+        payload = {}
+
+    if payload.get("errorCode") == "300005":
+        print(f"[aliyun] already exists, skipping: {clean_path}@{version}")
+        return
+
+    if code < 200 or code >= 300 or payload.get("successful") is False:
+        raise RuntimeError(f"Aliyun upload failed (HTTP {code}) for {remote_path}: {body[:300]}")
     print(f"[aliyun] ok (HTTP {code}): {clean_path}@{version}")
 
 
@@ -116,10 +140,6 @@ def main() -> None:
     for spk in spk_files:
         version = parse_spk_version(spk.name)
         upload_one(repo_url, username, password, spk, f"{prefix}/{spk.name}", version)
-
-    catalog = site_dir / "catalog.json"
-    if catalog.exists():
-        upload_one(repo_url, username, password, catalog, f"{prefix}/catalog.json", "latest")
 
 
 if __name__ == "__main__":

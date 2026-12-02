@@ -1,4 +1,4 @@
-name: Build CloudDrive2 SPK
+name: Build SPK & Deploy Pages
 
 on:
   schedule:
@@ -12,9 +12,15 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "funspk-pages"
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build-and-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -28,10 +34,10 @@ jobs:
       - name: Install Pillow for icon resizing
         run: python3 -m pip install --no-cache-dir pillow
 
-      - name: Build DSM 7 SPK packages
+      - name: Build CloudDrive2 DSM 7 SPK packages
         run: python3 build_clouddrive2.py --build-num "${{ inputs.build_num || '1' }}"
 
-      - name: Extract version
+      - name: Extract version and tag
         id: meta
         run: |
           SPK=$(ls dist/CloudDrive2-*-x86_64.spk | head -n 1)
@@ -39,7 +45,7 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=clouddrive2-v${VER}" >> "$GITHUB_OUTPUT"
 
-      - name: Create or update GitHub Release
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -51,3 +57,31 @@ jobs:
               --title "CloudDrive2 ${{ steps.meta.outputs.version }} (DSM 7)" \
               --notes "Automated DSM 7 SPK build from official CloudDrive2 Linux releases."
           fi
+
+      - name: Generate static catalog and Pages site
+        run: |
+          python3 generate_catalog.py \
+            --dist-dir dist \
+            --out-dir site \
+            --repo "${{ github.repository }}" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --merge-existing
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy-pages:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,10 @@
+name = "funspk"
+main = "index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+SITE_NAME = "funspk 群晖自建套件源"
+CATALOG_URL = "https://farfarfun.github.io/funspk/catalog.json"
+ALLOWED_DOWNLOAD_PREFIX = "https://github.com/farfarfun/funspk/releases/download/"
+# 开启后通过 Cloudflare 边缘代理转发 GitHub Release 中的 .spk 文件，改善国内 NAS 下载体验
+PROXY_DOWNLOAD = "true"

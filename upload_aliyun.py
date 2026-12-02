@@ -218,7 +218,7 @@ def chunked_upload(
 def upload_one(repo_url: str, org_id: str, username: str, password: str, local_file: Path, remote_path: str, version: str) -> None:
     auth = make_auth_header(username, password)
     clean_path = remote_path.lstrip("/")
-    if remote_exists(repo_url, auth, clean_path, version):
+    if remote_exists(repo_url, auth, f"{clean_path}/{local_file.name}", version) or remote_exists(repo_url, auth, clean_path, version):
         print(f"[aliyun] already exists (HEAD 200), skipping: {clean_path}@{version}")
         return
     chunked_upload(repo_url, org_id, auth, local_file, clean_path, version)

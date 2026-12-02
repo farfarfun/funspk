@@ -1,0 +1,15 @@
+services:
+  funspk:
+    build: .
+    image: funspk:latest
+    container_name: funspk
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      - SITE_NAME=funspk 群晖自建套件源
+      # 如果挂在反代/域名下，建议填入你的公网或内网 HTTPS 地址，例如：
+      # - BASE_URL=https://spk.yourdomain.com
+    volumes:
+      - ./dist:/app/dist
+      - ./cache:/app/cache

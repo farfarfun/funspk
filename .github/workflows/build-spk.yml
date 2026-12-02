@@ -1,0 +1,53 @@
+name: Build CloudDrive2 SPK
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      build_num:
+        description: "SPK build number"
+        required: false
+        default: "1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow for icon resizing
+        run: python3 -m pip install --no-cache-dir pillow
+
+      - name: Build DSM 7 SPK packages
+        run: python3 build_clouddrive2.py --build-num "${{ inputs.build_num || '1' }}"
+
+      - name: Extract version
+        id: meta
+        run: |
+          SPK=$(ls dist/CloudDrive2-*-x86_64.spk | head -n 1)
+          VER=$(basename "$SPK" | sed -E 's/^CloudDrive2-([0-9.]+-[0-9]+)-x86_64\.spk$/\1/')
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=clouddrive2-v${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.spk --clobber
+          else
+            gh release create "$TAG" dist/*.spk \
+              --title "CloudDrive2 ${{ steps.meta.outputs.version }} (DSM 7)" \
+              --notes "Automated DSM 7 SPK build from official CloudDrive2 Linux releases."
+          fi

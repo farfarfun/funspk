@@ -147,6 +147,7 @@ def main() -> None:
     parser.add_argument("--tag", required=True, help="GitHub release tag where SPK assets are uploaded")
     parser.add_argument("--pages-url", default="", help="Base URL of GitHub Pages, e.g. https://farfarfun.github.io/funspk")
     parser.add_argument("--site-name", default="funspk 群晖自建套件源")
+    parser.add_argument("--aliyun-prefix", default="funspk", help="Remote path prefix inside Aliyun Generic repo")
     parser.add_argument("--merge-existing", action="store_true", help="Merge with existing catalog.json on GitHub Pages")
     args = parser.parse_args()
 
@@ -194,6 +195,7 @@ def main() -> None:
             "conflictpkgs": None,
             "changelog": info.get("changelog", ""),
             "filename": spk_path.name,
+            "aliyun_path": f"{args.aliyun_prefix.strip('/')}/{spk_path.name}",
         }
         merged[(pkg_id, arch)] = entry
 

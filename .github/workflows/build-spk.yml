@@ -67,6 +67,20 @@ jobs:
             --tag "${{ steps.meta.outputs.tag }}" \
             --merge-existing
 
+      - name: Upload SPKs and catalog to Aliyun Yunxiao Generic repo (if configured)
+        env:
+          ALIYUN_PACKAGES_REPO_URL: ${{ secrets.ALIYUN_PACKAGES_REPO_URL }}
+          ALIYUN_PACKAGES_USERNAME: ${{ secrets.ALIYUN_PACKAGES_USERNAME }}
+          ALIYUN_PACKAGES_PASSWORD: ${{ secrets.ALIYUN_PACKAGES_PASSWORD }}
+          ALIYUN_PACKAGES_PREFIX: funspk
+        run: |
+          if [ -n "$ALIYUN_PACKAGES_USERNAME" ] && [ -n "$ALIYUN_PACKAGES_PASSWORD" ]; then
+            python3 upload_aliyun.py --dist-dir dist --site-dir site --prefix funspk \
+              --repo-url "${ALIYUN_PACKAGES_REPO_URL:-https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/generic/funpackage}"
+          else
+            echo "ALIYUN_PACKAGES_USERNAME / ALIYUN_PACKAGES_PASSWORD not configured, skipping Aliyun upload."
+          fi
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 

@@ -20,7 +20,7 @@ from urllib.parse import quote, urlparse
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_REPO_URL = "https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/generic/funpackage"
 DEFAULT_ORG_ID = "0eb11519-62e3-4f04-a1b0-82f2b5913c53"
-CHUNK_SIZE = 5 * 1024 * 1024  # 5 MB per PATCH chunk
+CHUNK_SIZE = 2 * 1024 * 1024  # 2 MB per PATCH chunk (reliable across cross-border links)
 
 
 def parse_spk_version(filename: str) -> str:
@@ -137,26 +137,31 @@ def chunked_upload(
             if not chunk:
                 break
             end = offset + len(chunk) - 1
-            for attempt in range(1, 4):
-                c_status, _, c_body = http_req(
-                    "PATCH",
-                    location,
-                    auth,
-                    data=chunk,
-                    headers={
-                        "Content-Type": "application/octet-stream",
-                        "Content-Range": f"{offset}-{end}",
-                        "Content-Length": str(len(chunk)),
-                    },
-                    timeout=90,
-                )
-                if c_status in (200, 201, 202, 204):
-                    break
-                if attempt == 3:
-                    raise RuntimeError(f"chunk [{offset}-{end}] failed ({c_status}): {c_body.decode(errors='replace')[:300]}")
+            for attempt in range(1, 6):
+                try:
+                    c_status, _, c_body = http_req(
+                        "PATCH",
+                        location,
+                        auth,
+                        data=chunk,
+                        headers={
+                            "Content-Type": "application/octet-stream",
+                            "Content-Range": f"{offset}-{end}",
+                            "Content-Length": str(len(chunk)),
+                        },
+                        timeout=60,
+                    )
+                    if c_status in (200, 201, 202, 204):
+                        break
+                    last_err = f"HTTP {c_status}: {c_body.decode(errors='replace')[:200]}"
+                except Exception as exc:
+                    last_err = str(exc)
+                print(f"[aliyun]   chunk [{offset}-{end}] attempt {attempt} failed: {last_err}", flush=True)
+                if attempt == 5:
+                    raise RuntimeError(f"chunk [{offset}-{end}] failed after 5 attempts: {last_err}")
                 time.sleep(2 * attempt)
             offset = end + 1
-            print(f"[aliyun]   uploaded {offset / 1024 / 1024:.1f}/{file_size / 1024 / 1024:.1f} MB ({offset * 100.0 / file_size:.1f}%)")
+            print(f"[aliyun]   uploaded {offset / 1024 / 1024:.1f}/{file_size / 1024 / 1024:.1f} MB ({offset * 100.0 / file_size:.1f}%)", flush=True)
 
     # 3. Trigger async commit
     commit_url = f"{uploads_base}/{upload_uuid}/async-commit?digest={quote(f'md5:{file_md5}')}"

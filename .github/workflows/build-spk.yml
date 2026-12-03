@@ -51,7 +51,9 @@ jobs:
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.spk --clobber
+            echo "Release $TAG already exists; reusing published SPK assets to keep MD5 immutable."
+            rm -f dist/*.spk
+            gh release download "$TAG" -p "*.spk" -D dist
           else
             gh release create "$TAG" dist/*.spk \
               --title "CloudDrive2 ${{ steps.meta.outputs.version }} (DSM 7)" \

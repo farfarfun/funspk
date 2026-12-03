@@ -135,7 +135,7 @@ def render_html(site_name: str, repo: str, pages_url: str, packages: list[dict[s
     <div><strong>静态目录索引：</strong><a href="{html.escape(pages_url)}/catalog.json"><code>{html.escape(pages_url)}/catalog.json</code></a></div>
     <div class="muted" style="margin-top:8px;">
       提示：群晖 DSM 7 套件中心请求源时使用 <code>POST</code> 方法，GitHub Pages 仅支持静态 <code>GET</code>。
-      请配合本仓库 <code>worker/</code> 目录中的 Cloudflare Worker 接入群晖套件中心，或直接点击下方链接下载 SPK 手动安装。
+      请在群晖套件中心直接接入 <code>https://farfarfun.com/spk</code>（由 <code>farfarfun-web</code> 内置套件源提供，优先从 CNB 国内回源），或直接点击下方链接下载 SPK 手动安装。
     </div>
   </div>
   <table>

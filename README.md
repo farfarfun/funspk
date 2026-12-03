@@ -1,45 +1,31 @@
-# funspk — 自建群晖 DSM 7 套件源（含 CloudDrive2 自动打包 + 零服务器部署）
+# funspk — 自建群晖 DSM 7 套件源（CloudDrive2 自动打包 + GitHub / CNB 双源）
 
-零外部依赖的群晖第三方套件源方案（**GitHub 主源 + CNB 国内镜像存储**）：
+零外部依赖的群晖第三方套件源方案（**GitHub 主源 + CNB 国内镜像存储 + `farfarfun-web` `/spk` 服务**）：
 - **自动构建与发布**：GitHub Actions 每日检查 CloudDrive2 官方最新版，自动打包 DSM 7 `.spk`（`x86_64` / `armv8`）并发布到 **GitHub Releases**（全量主源）。
-- **CNB 国内高速镜像**：通过 `funmirror` 自动同步代码、Tag 与最近 5 个版本的 Release 附件到 **CNB (`cnb.cool`)**，国内群晖直连腾讯云节点满速下载（自动裁剪旧版，控制 100 GiB 免费额度内）。
+- **CNB 国内高速镜像**：通过 `funmirror` 自动同步代码、Tag 与最近 5 个版本的 Release 附件到 **CNB (`cnb.cool`)**，国内免鉴权直链满速下载（自动裁剪旧版，控制在 100 GiB 免费额度内）。
 - **可选阿里云效国内转发**：配套 `.cnb.yml` 流水线，如需同步到阿里云效私有制品库，由 CNB 国内机房收到新 Tag 后直接转发，彻底避开海外跨国上传抖动。
 - **静态目录与图标托管**：自动生成含 `cnb_link` 与 `github_link` 的 `catalog.json`、`index.html` 与图标，发布到 GitHub Pages（`https://farfarfun.github.io/funspk/`）。
-- **零服务器公网 HTTPS 源**：配套 Cloudflare Worker（`worker/`），处理群晖套件中心的 `POST/GET` 请求、架构匹配与下载源切换（默认 `DOWNLOAD_SOURCE=cnb` 国内直连，可一键切回 `github` 代理兜底）。
-- **也支持自托管**：支持直接用 `python3 server.py` 或 Docker Compose 跑在自己的 VPS / 群晖上。
+- **公网 HTTPS 套件源（`farfarfun-web`）**：已集成在 `farfarfun-web` 的 `/spk` 内置服务中（`https://farfarfun.com/spk`），负责响应群晖套件中心 `POST/GET` 请求、架构匹配，并优先从 CNB 国内回源及本地磁盘缓存预热。
+- **也支持独立自托管**：支持直接用 `python3 server.py` 或 Docker Compose 跑在自己的 VPS / 群晖上。
 
 ---
 
-## 方案 A：零服务器公网 HTTPS 源（GitHub + Cloudflare Workers，推荐）
+## 方案 A：接入 `farfarfun-web` 公网套件源（推荐）
 
-> **为什么需要 Cloudflare Worker？**
-> 群晖 DSM 7 套件中心向第三方源发送的是 **`POST`** 请求，而 GitHub Pages 仅支持静态 `GET`（收到 `POST` 会返回 `405`）。用 Cloudflare Worker 做一层极轻的动态网关，就能免费获得 **公网有效 HTTPS + POST 协议支持 + 架构自动匹配 + SPK 下载代理加速**。
+> **为什么需要 `farfarfun-web` 的 `/spk` 服务？**
+> 群晖 DSM 7 套件中心向第三方源发送的是 **`POST`** 请求，而 GitHub Pages 仅支持静态 `GET`（收到 `POST` 会返回 `405`）。由 `farfarfun-web` 内置的 `server/services/spk.js` 承接 `/spk`，自动拉取 `catalog.json`，并按 `CNB → 阿里云效（可选）→ GitHub` 顺序回源缓存。
 
 ### 1. GitHub 侧（全自动）
 GitHub Actions（`.github/workflows/build-spk.yml`）会自动完成：
-1. 拉取 CloudDrive2 最新版并打包 `.spk` 到 **GitHub Releases**；
+1. 拉取 CloudDrive2 最新版并打包 `.spk` 到 **GitHub Releases**（同版本已存在时复用已发布资产，保持 MD5 不可变）；
 2. 生成含 CNB 国内直链与 GitHub 主链的 `catalog.json` 和网页发布到 **GitHub Pages**：`https://farfarfun.github.io/funspk/`；
 3. 配置 Secrets `CNB_TOKEN`（可选 `CNB_ORG`）后，自动调用 `funmirror` 将仓库、Tag 与最近 5 个 Release 同步到 **CNB**；
-4. 若同时需要在白名单内同步阿里云效私有制品库，可在 CNB 启用 `.cnb.yml`（国内机房收到新 Tag 后直接拉取 CNB Release 推送阿里云效，比 GitHub Actions 跨国直传更稳）。
+4. 若同时需要在白名单内同步阿里云效私有制品库，可在 CNB 启用 `.cnb.yml`（国内机房收到新 Tag 后直接拉取 CNB Release 推送阿里云效）。
 
-### 2. 部署 Cloudflare Worker（只需 1 分钟）
-
-**方式 1：命令行部署**
-```bash
-cd worker
-npx wrangler login
-npx wrangler deploy
-```
-
-**方式 2：Cloudflare 网页后台直接粘贴**
-1. 登录 Cloudflare Dashboard → **Workers & Pages** → **Create Worker**；
-2. 把 `worker/index.js` 的内容直接粘贴进去并点击 **Deploy**；
-3. （可选）在 Worker 设置里绑定一个自己的自定义域名（如 `https://spk.你的域名`），国内访问比默认的 `*.workers.dev` 更稳更快。
-
-### 3. 接入群晖 DSM 7 套件中心
+### 2. 接入群晖 DSM 7 套件中心
 打开群晖 **套件中心 → 设置 → 套件来源 → 新增**：
 - 名称：`funspk`
-- 位置：填入你的 Worker 地址（如 `https://spk.你的域名/` 或 `https://funspk.<你的子域>.workers.dev/`）
+- 位置：`https://farfarfun.com/spk`
 
 ---
 

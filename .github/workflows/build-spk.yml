@@ -59,15 +59,58 @@ jobs:
           fi
 
       - name: Generate static catalog and Pages site
+        env:
+          CNB_REPO: ${{ secrets.CNB_REPO }}
         run: |
           python3 generate_catalog.py \
             --dist-dir dist \
             --out-dir site \
             --repo "${{ github.repository }}" \
+            --cnb-repo "${CNB_REPO:-${{ github.repository }}}" \
             --tag "${{ steps.meta.outputs.tag }}" \
             --merge-existing
 
-      - name: Upload SPKs and catalog to Aliyun Yunxiao Generic repo (if configured)
+      - name: Sync repository & Releases to CNB via funmirror (if configured)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_ORG: ${{ secrets.CNB_ORG }}
+        run: |
+          if [ -z "$CNB_TOKEN" ]; then
+            echo "CNB_TOKEN not configured, skipping CNB mirror."
+            exit 0
+          fi
+          SRC_ORG="${GITHUB_REPOSITORY%%/*}"
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          DST_ORG="${CNB_ORG:-$SRC_ORG}"
+
+          if ! command -v funmirror >/dev/null 2>&1; then
+            echo "Installing funmirror CLI from latest GitHub Release..."
+            ARCH="$(uname -m)"
+            ASSET_URL=$(gh release view --repo farfarfun/funmirror --json assets \
+              --jq ".assets[] | select(.name == \"funmirror-${ARCH}-unknown-linux-musl.tar.gz\") | .url" | head -n 1 || true)
+            if [ -n "$ASSET_URL" ]; then
+              curl -fsSL "$ASSET_URL" -o /tmp/funmirror.tar.gz
+              tar -xzf /tmp/funmirror.tar.gz -C /tmp
+              FOUND=$(find /tmp -maxdepth 3 -type f -name funmirror | head -n 1)
+              [ -n "$FOUND" ] && install -m 755 "$FOUND" /usr/local/bin/funmirror
+            fi
+          fi
+
+          funmirror mirror \
+            --src-platform github \
+            --dst-platform cnb \
+            --src-org "$SRC_ORG" \
+            --dst-org "$DST_ORG" \
+            --repo-names "$REPO_NAME" \
+            --src-token "$GH_TOKEN" \
+            --dst-token "$CNB_TOKEN" \
+            --sync-releases \
+            --release-limit 5 \
+            --prune-releases
+
+      - name: Upload SPKs to Aliyun Yunxiao Generic repo (optional fallback, non-blocking)
+        continue-on-error: true
         env:
           ALIYUN_PACKAGES_REPO_URL: ${{ secrets.ALIYUN_PACKAGES_REPO_URL }}
           ALIYUN_PACKAGES_USERNAME: ${{ secrets.ALIYUN_PACKAGES_USERNAME }}

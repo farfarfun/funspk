@@ -1,0 +1,93 @@
+# CNB 国内转发流水线（可选，用于白名单仓库从 CNB 国内网络稳定同步到阿里云效私有制品库）
+#
+# 触发机制：
+#   GitHub Actions 发布 Release 后，由 funmirror 将代码/Tag 与 Release 附件同步到 CNB。
+#   当 CNB 收到新的 tag_push 时，若在 CNB 密钥库中配置了 ALIYUN_PACKAGES_USERNAME / PASSWORD，
+#   则直接在 CNB 国内机房从当前 CNB Release 拉取 .spk 并推送到阿里云效，避免跨国链路抖动。
+#
+# 配置方式（CNB 组织/仓库密钥）：
+#   1. 在 CNB 组织或仓库创建密钥文件（如 envs.yml），定义：
+#        ALIYUN_PACKAGES_REPO_URL
+#        ALIYUN_PACKAGES_USERNAME
+#        ALIYUN_PACKAGES_PASSWORD
+#   2. 取消下方 imports 注释并填入对应密钥路径，即可启用。
+
+$:
+  tag_push:
+    - docker:
+        image: python:3.12-slim
+      # imports:
+      #   - https://cnb.cool/<your-org>/<your-secret-repo>/-/blob/main/aliyun-packages.yml
+      stages:
+        - name: Sync CNB Release SPKs to Aliyun Yunxiao Generic repo (domestic)
+          script: |
+            set -euo pipefail
+            if [ -z "${ALIYUN_PACKAGES_USERNAME:-}" ] || [ -z "${ALIYUN_PACKAGES_PASSWORD:-}" ]; then
+              echo "[cnb->aliyun] ALIYUN_PACKAGES_USERNAME / PASSWORD not set, skipping."
+              exit 0
+            fi
+
+            TAG="${CNB_BRANCH}"
+            REPO="${CNB_REPO_SLUG}"
+            echo "[cnb->aliyun] Waiting for CNB release assets of ${REPO}@${TAG}..."
+
+            python3 - <<'PY'
+            import json, os, sys, time, urllib.error, urllib.request
+            from pathlib import Path
+            from urllib.parse import quote
+
+            repo = os.environ["CNB_REPO_SLUG"]
+            tag = os.environ["CNB_BRANCH"]
+            token = os.environ.get("CNB_TOKEN", "")
+            api_base = os.environ.get("CNB_API_ENDPOINT", "https://api.cnb.cool").rstrip("/")
+            headers = {"Accept": "application/vnd.cnb.api+json"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+
+            # funmirror pushes the git tag first and uploads release assets right after.
+            # Poll briefly until assets appear on this tag's release.
+            assets = []
+            for attempt in range(1, 25):
+                url = f"{api_base}/{repo}/-/releases/tags/{quote(tag, safe='')}"
+                req = urllib.request.Request(url, headers=headers)
+                try:
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        spk_assets = [a for a in (data.get("assets") or []) if str(a.get("name", "")).endswith(".spk")]
+                        if spk_assets:
+                            assets = spk_assets
+                            break
+                except urllib.error.HTTPError as exc:
+                    if exc.code != 404:
+                        raise
+                print(f"[cnb->aliyun] waiting for release assets ({attempt}/24)...", flush=True)
+                time.sleep(5)
+
+            if not assets:
+                print(f"[cnb->aliyun] no .spk assets found for {repo}@{tag}, skipping.")
+                sys.exit(0)
+
+            dist_dir = Path("dist")
+            dist_dir.mkdir(parents=True, exist_ok=True)
+            for asset in assets:
+                name = asset["name"]
+                dl_url = asset.get("url") or asset.get("browser_download_url") or ""
+                if dl_url.startswith("/"):
+                    dl_url = f"{api_base}{dl_url}"
+                dl_headers = {"Accept": "application/octet-stream"}
+                if token:
+                    dl_headers["Authorization"] = f"Bearer {token}"
+                print(f"[cnb->aliyun] downloading {name} from CNB...", flush=True)
+                req = urllib.request.Request(dl_url, headers=dl_headers)
+                with urllib.request.urlopen(req, timeout=300) as r, open(dist_dir / name, "wb") as f:
+                    while True:
+                        chunk = r.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+            PY
+
+            if ls dist/*.spk >/dev/null 2>&1; then
+              python3 upload_aliyun.py --dist-dir dist --prefix funspk \
+                --repo-url "${ALIYUN_PACKAGES_REPO_URL:-https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/generic/funpackage}"
+            fi

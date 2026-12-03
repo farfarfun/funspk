@@ -85,10 +85,17 @@ async function fetchCatalog(catalogUrl) {
   return resp.json();
 }
 
-function rewritePackageUrls(pkg, origin, proxyDownload, allowedPrefix) {
+function rewritePackageUrls(pkg, origin, downloadSource, proxyDownload, allowedPrefix) {
   const copy = { ...pkg };
-  if (proxyDownload && copy.link && copy.link.startsWith(allowedPrefix)) {
-    copy.link = `${origin}/download?url=${encodeURIComponent(copy.link)}`;
+  if (downloadSource === "cnb" && copy.cnb_link) {
+    copy.link = copy.cnb_link;
+    return copy;
+  }
+  const ghLink = copy.github_link || copy.link || "";
+  if (proxyDownload && ghLink && ghLink.startsWith(allowedPrefix)) {
+    copy.link = `${origin}/download?url=${encodeURIComponent(ghLink)}`;
+  } else if (ghLink) {
+    copy.link = ghLink;
   }
   return copy;
 }
@@ -165,6 +172,7 @@ export default {
     const catalogUrl = (env && env.CATALOG_URL) || "https://farfarfun.github.io/funspk/catalog.json";
     const allowedPrefix =
       (env && env.ALLOWED_DOWNLOAD_PREFIX) || "https://github.com/farfarfun/funspk/releases/download/";
+    const downloadSource = String((env && env.DOWNLOAD_SOURCE) ?? "cnb").trim().toLowerCase();
     const proxyDownload = String((env && env.PROXY_DOWNLOAD) ?? "true").toLowerCase() === "true";
     const siteName = (env && env.SITE_NAME) || "funspk 群晖自建套件源";
 
@@ -211,7 +219,7 @@ export default {
 
     const rawPackages = Array.isArray(catalog.packages) ? catalog.packages : [];
     const packages = rawPackages.map((p) =>
-      rewritePackageUrls(p, url.origin, proxyDownload, allowedPrefix)
+      rewritePackageUrls(p, url.origin, downloadSource, proxyDownload, allowedPrefix)
     );
 
     if (isSynoRequest) {

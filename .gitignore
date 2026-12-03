@@ -1,5 +1,6 @@
 cache/
 dist/
+logs/
 site/
 __pycache__/
 *.py[cod]

@@ -91,13 +91,22 @@ def render_html(site_name: str, repo: str, pages_url: str, packages: list[dict[s
             else ""
         )
         size_mb = p.get("size", 0) / 1024 / 1024
+        cnb_link = p.get("cnb_link", "")
+        gh_link = p.get("link", "#")
+        if cnb_link:
+            dl_cell = (
+                f'<a href="{html.escape(cnb_link)}">国内下载 (CNB)</a>'
+                f' &nbsp;|&nbsp; <a href="{html.escape(gh_link)}">GitHub</a>'
+            )
+        else:
+            dl_cell = f'<a href="{html.escape(gh_link)}">下载 SPK</a>'
         rows.append(
             f"<tr>"
             f"<td>{icon_tag}<strong>{html.escape(p.get('dname', p.get('package', '')))}</strong></td>"
             f"<td><code>{html.escape(p.get('version', '-'))}</code></td>"
             f"<td><code>{html.escape(p.get('arch', '-'))}</code></td>"
             f"<td>{size_mb:.2f} MB</td>"
-            f"<td><a href=\"{html.escape(p.get('link', '#'))}\">下载 SPK</a></td>"
+            f"<td>{dl_cell}</td>"
             f"</tr>"
         )
 
@@ -147,11 +156,18 @@ def main() -> None:
     parser.add_argument("--tag", required=True, help="GitHub release tag where SPK assets are uploaded")
     parser.add_argument("--pages-url", default="", help="Base URL of GitHub Pages, e.g. https://farfarfun.github.io/funspk")
     parser.add_argument("--site-name", default="funspk 群晖自建套件源")
+    parser.add_argument(
+        "--cnb-repo",
+        default=os.environ.get("CNB_REPO", ""),
+        help="CNB mirror repository (e.g. farfarfun/funspk); defaults to --repo when empty",
+    )
+    parser.add_argument("--no-cnb", action="store_true", help="Do not emit cnb_link entries")
     parser.add_argument("--aliyun-prefix", default="funspk", help="Remote path prefix inside Aliyun Generic repo")
     parser.add_argument("--merge-existing", action="store_true", help="Merge with existing catalog.json on GitHub Pages")
     args = parser.parse_args()
 
     owner, repo_name = args.repo.split("/", 1)
+    cnb_repo = "" if args.no_cnb else (args.cnb_repo or args.repo).strip("/")
     pages_url = (args.pages_url or f"https://{owner}.github.io/{repo_name}").rstrip("/")
     dist_dir = Path(args.dist_dir)
     out_dir = Path(args.out_dir)
@@ -170,6 +186,11 @@ def main() -> None:
         pkg_id = info.get("package", spk_path.stem)
         arch = info.get("arch", "noarch")
         download_url = f"https://github.com/{args.repo}/releases/download/{quote(args.tag)}/{quote(spk_path.name)}"
+        cnb_url = (
+            f"https://cnb.cool/{cnb_repo}/-/releases/download/{quote(args.tag)}/{quote(spk_path.name)}"
+            if cnb_repo
+            else ""
+        )
         thumbnails = [f"{pages_url}/icons/{quote(name)}" for name in saved_icons]
 
         entry = {
@@ -180,6 +201,8 @@ def main() -> None:
             "arch": arch,
             "os_min_ver": info.get("os_min_ver", "7.0-40000"),
             "link": download_url,
+            "github_link": download_url,
+            "cnb_link": cnb_url,
             "md5": compute_md5(spk_path),
             "size": spk_path.stat().st_size,
             "thumbnail": thumbnails,

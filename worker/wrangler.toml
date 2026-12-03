@@ -6,5 +6,7 @@ compatibility_date = "2026-01-01"
 SITE_NAME = "funspk 群晖自建套件源"
 CATALOG_URL = "https://farfarfun.github.io/funspk/catalog.json"
 ALLOWED_DOWNLOAD_PREFIX = "https://github.com/farfarfun/funspk/releases/download/"
-# 开启后通过 Cloudflare 边缘代理转发 GitHub Release 中的 .spk 文件，改善国内 NAS 下载体验
+# 默认优先返回 CNB 国内直链（cnb）；设为 github 则回退到 GitHub Releases（配合 PROXY_DOWNLOAD 代理）
+DOWNLOAD_SOURCE = "cnb"
+# 当 DOWNLOAD_SOURCE = "github" 时，通过 Cloudflare 边缘代理转发 GitHub Release 中的 .spk 文件
 PROXY_DOWNLOAD = "true"
